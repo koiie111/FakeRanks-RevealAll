@@ -65,7 +65,7 @@ External repository releases cannot directly trigger this repository's workflow,
 
 ## Build locally
 
-Clone the plugin and these sibling directories: `mmsource-2.0` (the desired 2.0 release tag, recursive submodules), `hl2sdk-cs2` (`alliedmodders/s2sdk` at `81020d1a26b9d4321b9f030c96929ec18e8c0cff`), `hl2sdk-manifests`, and `ambuild`. Install AMBuild with `python3 setup.py install`. In a Steam Runtime Sniper SDK container with Clang 16:
+Clone the plugin and these sibling directories: `mmsource-2.0` (the desired 2.0 release tag, recursive submodules), `hl2sdk-cs2` (`alliedmodders/s2sdk` at `64de8f6101e0697d935ff607b2da4e7dd3bc94c7`), `hl2sdk-manifests`, and `ambuild`. Install AMBuild with `python3 setup.py install`. In a Steam Runtime Sniper SDK container with Clang 16:
 
 ```sh
 export CC=clang-16 CXX=clang++-16

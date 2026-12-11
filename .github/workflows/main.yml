@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: alliedmodders/s2sdk
-          ref: 81020d1a26b9d4321b9f030c96929ec18e8c0cff
+          ref: 64de8f6101e0697d935ff607b2da4e7dd3bc94c7
           path: hl2sdk-cs2
       - uses: actions/checkout@v4
         with:

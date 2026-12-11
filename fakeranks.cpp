@@ -29,7 +29,7 @@ CEntitySystem* g_pEntitySystem = nullptr;
 IGameEventSystem* g_pGameEventSystem = nullptr;
 
 uint64_t g_iOldButtons[ABSOLUTE_PLAYER_LIMIT]{};
-static DeferredLookup<INetworkMessageInternal> g_RankRevealMessage;
+static DeferredLookup<NetMessageInfo_t> g_RankRevealMessage;
 static bool g_bWarnedMissingMessage = false;
 static unsigned long long g_nFrames = 0, g_nScoreboardPresses = 0, g_nRevealRecipients = 0;
 static bool g_bPaused = false;
@@ -45,15 +45,15 @@ static void ResetMessage()
     g_bWarnedMissingMessage = false;
 }
 
-static INetworkMessageInternal* ResolveRankRevealMessage()
+static NetMessageInfo_t* ResolveRankRevealMessage()
 {
-    auto* message = g_RankRevealMessage.Resolve(Plat_FloatTime(), []() -> INetworkMessageInternal* {
+    auto* message = g_RankRevealMessage.Resolve(Plat_FloatTime(), []() -> NetMessageInfo_t* {
         // ID lookup avoids depending on the registry's name prefix.
         auto* found = g_pNetworkMessages->FindNetworkMessageById(CS_UM_ServerRankRevealAll);
         if (!found) found = g_pNetworkMessages->FindNetworkMessagePartial("ServerRankRevealAll");
         if (found)
         {
-            const char* name = found->GetUnscopedName();
+            const char* name = found->GetName();
             // Do not send a different message if Valve ever reuses ID 350.
             if (!name || !std::strstr(name, "ServerRankRevealAll")) return nullptr;
             Msg("[FakeRanks] Rank reveal message ready: %s (lookup attempts: %u)\n", name, g_RankRevealMessage.Attempts());
