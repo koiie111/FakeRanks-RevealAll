@@ -4,6 +4,23 @@ Linux x86_64 fork of [Cruze03/FakeRanks-RevealAll](https://github.com/Cruze03/Fa
 
 This plugin sends `CCSUsrMsg_ServerRankRevealAll` to the player opening the scoreboard. It displays ranks assigned by another plugin; it does not fetch real matchmaking ranks or assign ranks itself.
 
+## Change in 1.1.8-14201
+
+Builds against the CS2 1.42.0.1 SDK. The engine added a virtual method
+before `ISource2Server::GameFrame`. The current KHook registration uses the
+updated header, and the Linux test checks the hook indices for both
+`GameFrame` and `StartupServer`.
+
+TAB polling keeps its 12-tick interval. Each poll resolves a player's pawn
+once, accumulates recipients in a single pass, and reuses the cached network
+descriptor. A held press stays pending if message registration or allocation
+fails. A new controller in the same slot starts with fresh TAB state. The
+automatic path requires the relevant schema fields to be available.
+
+In addition to the existing counters, `fakeranks_status` shows schema
+readiness, polls, message posts and allocation failures. Counters describe
+server-side activity.
+
 ## Change in 1.1.7-14197
 
 Ports the native module to CS2 1.41.9.7's network-message ABI using the pinned
@@ -78,7 +95,7 @@ The installation files are in `build/package/`.
 
 ## Validation
 
-The fork was compiled in a Linux Docker container with Metamod `2.0.0.1469` and HL2SDK `6315f0104d22eb9ea3c33d0505dbe14e8b193bc3`. The KHook lifecycle regression test uses the real KHook header with a mock host dispatcher and checks attachment, callback delivery, instance filtering, removal, reattachment, and destruction; it also runs in CI. A successful build is not an in-game test. Validate on a CS2 server with a connected client and a rank-setting plugin:
+The Linux workflow checks the hook indices with the pinned SDK. It also runs tests for deferred lookup, scoreboard state and the real KHook header using a mock host dispatcher. A successful build is not an in-game test. Validate on a CS2 server with a connected client and a rank-setting plugin:
 
 1. Open/close TAB repeatedly, including brief presses. Only the requesting client should receive the reveal message.
 2. Check living players, dead players and spectators with a valid controlled pawn.
