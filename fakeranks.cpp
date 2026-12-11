@@ -31,7 +31,7 @@ IGameEventSystem* g_pGameEventSystem = nullptr;
 static constexpr char kVersion[] = "1.1.8-14201";
 static ScoreboardState<ABSOLUTE_PLAYER_LIMIT> g_scoreboard;
 static_assert(PlayerButtons_t::Scoreboard == decltype(g_scoreboard)::Button);
-static DeferredLookup<NetMessageInfo_t> g_RankRevealMessage;
+static DeferredLookup<INetworkMessageInternal> g_RankRevealMessage;
 static bool g_bWarnedMissingMessage = false;
 static unsigned long long g_nFrames = 0, g_nRevealRecipients = 0;
 static unsigned long long g_nPolls = 0, g_nPosts = 0, g_nAllocationFailures = 0;
@@ -102,24 +102,23 @@ static void ResetMessage()
     g_bWarnedMissingMessage = false;
 }
 
-static NetMessageInfo_t* ResolveRankRevealMessage()
+static INetworkMessageInternal* ResolveRankRevealMessage()
 {
     if (auto* cached = g_RankRevealMessage.Get()) return cached;
 
-    auto* message = g_RankRevealMessage.Resolve(Plat_FloatTime(), []() -> NetMessageInfo_t* {
+    auto* message = g_RankRevealMessage.Resolve(Plat_FloatTime(), []() -> INetworkMessageInternal* {
         // ID lookup avoids depending on the registry's name prefix.
         auto* found = g_pNetworkMessages->FindNetworkMessageById(CS_UM_ServerRankRevealAll);
-        auto valid = [](const NetMessageInfo_t* descriptor) {
-            if (!descriptor || descriptor->GetMessageId() != CS_UM_ServerRankRevealAll ||
-                !descriptor->m_pfnAllocateMessage) return false;
-            const char* name = descriptor->GetName();
-            return name && (std::strcmp(name, "ServerRankRevealAll") == 0 ||
-                            std::strcmp(name, "CCSUsrMsg_ServerRankRevealAll") == 0);
+        auto valid = [](const INetworkMessageInternal* descriptor) {
+            if (!descriptor || descriptor->GetNetMessageInfo()->m_MessageId != CS_UM_ServerRankRevealAll ||
+                !descriptor->GetNetMessageInfo()->m_pfnAllocate) return false;
+            const char* name = descriptor->GetUnscopedName();
+            return name && std::strstr(name, "ServerRankRevealAll");
         };
         if (!valid(found)) found = g_pNetworkMessages->FindNetworkMessagePartial("ServerRankRevealAll");
         if (!valid(found)) return nullptr;
         Msg("[FakeRanks] Rank reveal message ready: %s (lookup attempts: %u)\n",
-            found->GetName(), g_RankRevealMessage.Attempts());
+            found->GetUnscopedName(), g_RankRevealMessage.Attempts());
         return found;
     });
     if (!message && !g_bWarnedMissingMessage && g_RankRevealMessage.Attempts() >= 10)
@@ -130,7 +129,7 @@ static NetMessageInfo_t* ResolveRankRevealMessage()
     return message;
 }
 
-static bool SendRankReveal(NetMessageInfo_t* descriptor, CRecipientFilter& filter, int recipientCount)
+static bool SendRankReveal(INetworkMessageInternal* descriptor, CRecipientFilter& filter, int recipientCount)
 {
     if (!descriptor || recipientCount == 0) return false;
     CNetMessage* message = descriptor->AllocateMessage();

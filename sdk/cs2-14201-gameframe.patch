@@ -1,0 +1,11 @@
+diff --git a/public/engine2/isource2server.h b/public/engine2/isource2server.h
+--- a/public/engine2/isource2server.h
++++ b/public/engine2/isource2server.h
+@@ -140,6 +140,7 @@ abstract_class ISource2Server : public IAppSystem
+
+ 	// Let the game .dll allocate it's own network/shared string tables
+ 	virtual void			GameCreateNetworkStringTables( void ) = 0;
++	virtual void			GameResetStringTables( void ) = 0;
+
+ 	virtual void			WriteSignonMessages( const bf_write &buf ) = 0;
+

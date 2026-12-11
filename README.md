@@ -6,10 +6,11 @@ This plugin sends `CCSUsrMsg_ServerRankRevealAll` to the player opening the scor
 
 ## Change in 1.1.8-14201
 
-Builds against the CS2 1.42.0.1 SDK. The engine added a virtual method
+Targets CS2 1.42.0.1. The engine added a virtual method
 before `ISource2Server::GameFrame`. The current KHook registration uses the
-updated header, and the Linux test checks the hook indices for both
-`GameFrame` and `StartupServer`.
+updated header, and the Linux test checks hook and network interface indices.
+The SDK pin preserves the working network ABI. The build applies only the
+[upstream ISource2Server update](https://github.com/alliedmodders/s2sdk/commit/64de8f6101e0697d935ff607b2da4e7dd3bc94c7).
 
 TAB polling keeps its 12-tick interval. Each poll resolves a player's pawn
 once, accumulates recipients in a single pass, and reuses the cached network
@@ -82,9 +83,10 @@ External repository releases cannot directly trigger this repository's workflow,
 
 ## Build locally
 
-Clone the plugin and these sibling directories: `mmsource-2.0` (the desired 2.0 release tag, recursive submodules), `hl2sdk-cs2` (`alliedmodders/s2sdk` at `64de8f6101e0697d935ff607b2da4e7dd3bc94c7`), `hl2sdk-manifests`, and `ambuild`. Install AMBuild with `python3 setup.py install`. In a Steam Runtime Sniper SDK container with Clang 16:
+Clone the plugin and these sibling directories: `mmsource-2.0` (the desired 2.0 release tag, recursive submodules), `hl2sdk-cs2` (`alliedmodders/s2sdk` at `81020d1a26b9d4321b9f030c96929ec18e8c0cff`), `hl2sdk-manifests`, and `ambuild`. Install AMBuild with `python3 setup.py install`. In a Steam Runtime Sniper SDK container with Clang 16:
 
 ```sh
+git -C ../hl2sdk-cs2 apply "$(pwd)/sdk/cs2-14201-gameframe.patch"
 export CC=clang-16 CXX=clang++-16
 mkdir build && cd build
 python3 ../configure.py --enable-optimize --symbol-files --targets x86_64 --sdks cs2 --hl2sdk-manifests /absolute/path/to/hl2sdk-manifests
