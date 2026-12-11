@@ -95,6 +95,8 @@ jobs:
           /tmp/khook_lifecycle
           clang++-16 -std=c++20 -I plugin plugin/tests/deferred_lookup.cpp -o /tmp/deferred_lookup
           /tmp/deferred_lookup
+          clang++-16 -std=c++20 -I plugin plugin/tests/scoreboard.cpp -o /tmp/scoreboard
+          /tmp/scoreboard
       - name: Build Linux x86_64
         working-directory: plugin
         run: |
@@ -104,6 +106,15 @@ jobs:
           ambuild
           test -s package/addons/fakeranks/bin/linuxsteamrt64/fakeranks.so
           test -s package/addons/metamod/fakeranks.vdf
+      - name: Check CS2 engine ABI
+        run: |
+          clang++-16 -std=c++20 -DPOSIX -DLINUX -D_LINUX -DCOMPILER_GCC -DGNUC -DX64BITS -DPLATFORM_64BITS \
+            -Dstricmp=strcasecmp -D_stricmp=strcasecmp -D_snprintf=snprintf -D_vsnprintf=vsnprintf -Wno-register \
+            -I plugin -I mmsource-2.0/third_party/khook/include -I plugin/build/fakeranks/linux-x86_64 \
+            -I hl2sdk-cs2/public -I hl2sdk-cs2/public/tier0 -I hl2sdk-cs2/public/mathlib \
+            -I hl2sdk-cs2/public/entity2 -I hl2sdk-cs2/game/shared -I hl2sdk-cs2/common \
+            -I hl2sdk-cs2/thirdparty/protobuf-3.21.8/src plugin/tests/engine_abi.cpp -o /tmp/engine_abi
+          /tmp/engine_abi
       - name: Record dependency revisions
         run: |
           for repo in plugin mmsource-2.0 hl2sdk-cs2 hl2sdk-manifests ambuild; do

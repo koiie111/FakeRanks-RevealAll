@@ -1,7 +1,6 @@
 #include "utils/network_abi.h"
 #include <stdio.h>
 #include <algorithm>
-#include <iterator>
 #include <cstdlib>
 #include <cstring>
 #include "fakeranks.h"
@@ -9,6 +8,7 @@
 #include "schemasystem/schemasystem.h"
 #include "khook_helpers.h"
 #include "utils/deferred_lookup.h"
+#include "utils/scoreboard.h"
 #include "cs2_sdk/entity/cbaseplayerpawn.h"
 #include "cs2_sdk/entity/ccsplayercontroller.h"
 #include "cs2_sdk/entity/cbaseplayercontroller.h"
@@ -28,15 +28,72 @@ CGlobalVars* g_pGlobals = nullptr;
 CEntitySystem* g_pEntitySystem = nullptr;
 IGameEventSystem* g_pGameEventSystem = nullptr;
 
-uint64_t g_iOldButtons[ABSOLUTE_PLAYER_LIMIT]{};
+static constexpr char kVersion[] = "1.1.8-14201";
+static ScoreboardState<ABSOLUTE_PLAYER_LIMIT> g_scoreboard;
+static_assert(PlayerButtons_t::Scoreboard == decltype(g_scoreboard)::Button);
 static DeferredLookup<NetMessageInfo_t> g_RankRevealMessage;
 static bool g_bWarnedMissingMessage = false;
-static unsigned long long g_nFrames = 0, g_nScoreboardPresses = 0, g_nRevealRecipients = 0;
+static unsigned long long g_nFrames = 0, g_nRevealRecipients = 0;
+static unsigned long long g_nPolls = 0, g_nPosts = 0, g_nAllocationFailures = 0;
 static bool g_bPaused = false;
+
+static std::optional<int32_t> g_connectedOffset;
+static DeferredLookup<int32_t> g_connectedLookup;
+struct MovementOffsets { int32_t pawn, movement, buttons; };
+static MovementOffsets g_movementOffsets;
+static DeferredLookup<MovementOffsets> g_movementLookup;
+
+static std::optional<int32_t> FindField(const char* className, const char* fieldName)
+{
+    if (auto key = schema::TryGetOffset(className, hash_32_fnv1a_const(className), hash_32_fnv1a_const(fieldName)))
+        return key->offset;
+    return std::nullopt;
+}
+
+static const int32_t* ResolveConnectionField()
+{
+    if (auto* offset = g_connectedLookup.Get()) return offset;
+    const auto attempts = g_connectedLookup.Attempts();
+    auto* offset = g_connectedLookup.Resolve(Plat_FloatTime(), []() -> int32_t* {
+        g_connectedOffset = FindField("CBasePlayerController", "m_iConnected");
+        return g_connectedOffset ? &*g_connectedOffset : nullptr;
+    });
+    if (!offset && attempts == 0)
+        Warning("[FakeRanks] Waiting for schema field CBasePlayerController::m_iConnected.\n");
+    return offset;
+}
+
+static const MovementOffsets* ResolveMovementFields()
+{
+    if (auto* offsets = g_movementLookup.Get()) return offsets;
+    const auto attempts = g_movementLookup.Attempts();
+    auto* offsets = g_movementLookup.Resolve(Plat_FloatTime(), []() -> MovementOffsets* {
+        const auto pawn = FindField("CBasePlayerController", "m_hPawn");
+        const auto movement = FindField("CBasePlayerPawn", "m_pMovementServices");
+        const auto buttons = FindField("CPlayer_MovementServices", "m_nButtons");
+        const auto states = FindField("CInButtonState", "m_pButtonStates");
+        if (!pawn || !movement || !buttons || !states) return nullptr;
+        g_movementOffsets = {*pawn, *movement, *buttons + *states};
+        return &g_movementOffsets;
+    });
+    if (!offsets && attempts == 0)
+        Warning("[FakeRanks] Waiting for schema fields for scoreboard input.\n");
+    return offsets;
+}
+
+template <typename T> static const T& ReadField(const void* instance, int32_t offset)
+{
+    return *reinterpret_cast<const T*>(static_cast<const unsigned char*>(instance) + offset);
+}
+
+static bool IsConnected(const CCSPlayerController* controller, int32_t offset)
+{
+    return controller && ReadField<PlayerConnectedState>(controller, offset) == PlayerConnectedState::PlayerConnected;
+}
 
 static void ResetButtons()
 {
-    std::fill(std::begin(g_iOldButtons), std::end(g_iOldButtons), 0);
+    g_scoreboard.Reset();
 }
 
 static void ResetMessage()
@@ -61,10 +118,8 @@ static NetMessageInfo_t* ResolveRankRevealMessage()
         };
         if (!valid(found)) found = g_pNetworkMessages->FindNetworkMessagePartial("ServerRankRevealAll");
         if (!valid(found)) return nullptr;
-        {
-            const char* name = found->GetName();
-            Msg("[FakeRanks] Rank reveal message ready: %s (lookup attempts: %u)\n", name, g_RankRevealMessage.Attempts());
-        }
+        Msg("[FakeRanks] Rank reveal message ready: %s (lookup attempts: %u)\n",
+            found->GetName(), g_RankRevealMessage.Attempts());
         return found;
     });
     if (!message && !g_bWarnedMissingMessage && g_RankRevealMessage.Attempts() >= 10)
@@ -79,9 +134,14 @@ static bool SendRankReveal(NetMessageInfo_t* descriptor, CRecipientFilter& filte
 {
     if (!descriptor || recipientCount == 0) return false;
     CNetMessage* message = descriptor->AllocateMessage();
-    if (!message) return false;
+    if (!message)
+    {
+        ++g_nAllocationFailures;
+        return false;
+    }
     g_pGameEventSystem->PostEventAbstract(0, false, &filter, descriptor, message, 0);
     delete message;
+    ++g_nPosts;
     g_nRevealRecipients += recipientCount;
     return true;
 }
@@ -89,10 +149,12 @@ static bool SendRankReveal(NetMessageInfo_t* descriptor, CRecipientFilter& filte
 CON_COMMAND_F(fakeranks_status, "Print FakeRanks runtime diagnostics (server console only)", FCVAR_GAMEDLL)
 {
     if (context.GetPlayerSlot().Get() != -1) return;
-    Msg("[FakeRanks] version=1.1.7-14197 paused=%d globals=%d entities=%d message=%s attempts=%u frames=%llu tab_presses=%llu sent_recipients=%llu\n",
-        g_bPaused, g_pGlobals != nullptr, g_pEntitySystem != nullptr,
+    Msg("[FakeRanks] version=%s paused=%d globals=%d entities=%d message=%s attempts=%u frames=%llu tab_presses=%llu sent_recipients=%llu schema=%s polls=%llu posts=%llu allocation_failures=%llu\n",
+        kVersion, g_bPaused, g_pGlobals != nullptr, g_pEntitySystem != nullptr,
         g_RankRevealMessage.Get() ? "ready" : "waiting", g_RankRevealMessage.Attempts(),
-        g_nFrames, g_nScoreboardPresses, g_nRevealRecipients);
+        g_nFrames, g_scoreboard.presses, g_nRevealRecipients,
+        g_connectedLookup.Get() && g_movementLookup.Get() ? "ready" : "waiting",
+        g_nPolls, g_nPosts, g_nAllocationFailures);
 }
 
 CON_COMMAND_F(fakeranks_reveal, "Send rank reveal to a connected player: fakeranks_reveal <slot 0-based> (server console only)", FCVAR_GAMEDLL)
@@ -111,7 +173,13 @@ CON_COMMAND_F(fakeranks_reveal, "Send rank reveal to a connected player: fakeran
         return;
     }
     auto* controller = static_cast<CCSPlayerController*>(g_pEntitySystem->GetEntityInstance(CEntityIndex(slot + 1)));
-    if (!controller || !controller->IsConnected())
+    const auto* connectedOffset = ResolveConnectionField();
+    if (!connectedOffset)
+    {
+        Msg("[FakeRanks] Connection schema unavailable.\n");
+        return;
+    }
+    if (!IsConnected(controller, *connectedOffset))
     {
         Msg("[FakeRanks] No connected player in this slot.\n");
         return;
@@ -150,7 +218,8 @@ bool FakeRank_RevealAll::Load(PluginId id, ISmmAPI* ismm, char* error, size_t ma
 
     // User messages may only be registered after Load(). Resolve from GameFrame.
     ResetMessage();
-    g_nFrames = g_nScoreboardPresses = g_nRevealRecipients = 0;
+    g_nFrames = g_scoreboard.presses = g_nRevealRecipients = 0;
+    g_nPolls = g_nPosts = g_nAllocationFailures = 0;
 
     g_SMAPI->AddListener(this, this);
 
@@ -174,6 +243,8 @@ bool FakeRank_RevealAll::Unload(char* error, size_t maxlen)
 {
     for (auto* hook : GetKHookList()) hook->Remove();
     ConVar_Unregister();
+    g_connectedLookup.Reset();
+    g_movementLookup.Reset();
     g_pEntitySystem = nullptr;
     g_pGlobals = nullptr;
     ResetMessage();
@@ -195,37 +266,28 @@ KHook::Return<void> Hook_GameFrame_Post(ISource2Server* pThis, bool simulating, 
     ++g_nFrames;
     if (g_bPaused || !g_pEntitySystem || !g_pGlobals) return { KHook::Action::Ignore };
     // Preserve upstream's polling cadence: inspect TAB every twelfth tick.
-    if (g_pGlobals->tickcount % 12 != 0) return { KHook::Action::Ignore };
-    const bool wasReady = g_RankRevealMessage.Get() != nullptr;
+    if (g_pGlobals->tickcount % decltype(g_scoreboard)::PollInterval != 0) return { KHook::Action::Ignore };
     auto* descriptor = ResolveRankRevealMessage();
-    // A held scoreboard should be revealed when the registry becomes ready.
-    if (descriptor && !wasReady) ResetButtons();
+    const auto* connectedOffset = ResolveConnectionField();
+    const auto* offsets = ResolveMovementFields();
+    if (!connectedOffset || !offsets) return { KHook::Action::Ignore };
 
-    int maxClients = std::clamp(g_pGlobals->maxClients, 0, ABSOLUTE_PLAYER_LIMIT);
+    ++g_nPolls;
     CRecipientFilter filter;
-    int recipientCount = 0;
+    g_scoreboard.Poll(g_pGlobals->maxClients, descriptor != nullptr,
+        [&](int slot) -> std::optional<uint32_t> {
+            auto* controller = static_cast<CCSPlayerController*>(g_pEntitySystem->GetEntityInstance(CEntityIndex(slot + 1)));
+            if (!IsConnected(controller, *connectedOffset)) return std::nullopt;
 
-    for (int i = 0; i < maxClients; i++)
-    {
-        CCSPlayerController* pPlayerController = (CCSPlayerController*)g_pEntitySystem->GetEntityInstance((CEntityIndex)(i + 1));
+            const auto* pawn = ReadField<CHandle<CBasePlayerPawn>>(controller, offsets->pawn).Get();
+            const auto* movement = pawn ? ReadField<CPlayer_MovementServices*>(pawn, offsets->movement) : nullptr;
+            if (!movement || !(ReadField<uint64_t>(movement, offsets->buttons) & PlayerButtons_t::Scoreboard))
+                return std::nullopt;
 
-        auto* pawn = pPlayerController && pPlayerController->IsConnected() ? pPlayerController->m_hPawn().Get() : nullptr;
-        auto* movement = pawn ? pawn->m_pMovementServices() : nullptr;
-        const uint64_t buttons = movement ? movement->m_nButtons().m_pButtonStates()[0] : 0;
-        if ((buttons & PlayerButtons_t::Scoreboard) && !(g_iOldButtons[i] & PlayerButtons_t::Scoreboard))
-        {
-            ++g_nScoreboardPresses;
-            if (descriptor)
-            {
-                filter.AddRecipient(CPlayerSlot(i));
-                ++recipientCount;
-            }
-        }
-        g_iOldButtons[i] = buttons;
-    }
-
-    if (recipientCount)
-        SendRankReveal(descriptor, filter, recipientCount);
+            return controller->GetRefEHandle().ToInt();
+        },
+        [&](int slot) { filter.AddRecipient(CPlayerSlot(slot)); },
+        [&](int recipients) { return SendRankReveal(descriptor, filter, recipients); });
     return { KHook::Action::Ignore };
 }
 
@@ -250,7 +312,7 @@ bool FakeRank_RevealAll::Unpause(char* error, size_t maxlen) { g_bPaused = false
 
 const char* FakeRank_RevealAll::GetLicense() { return "GPLv3"; }
 
-const char* FakeRank_RevealAll::GetVersion() { return "1.1.7-14197"; }
+const char* FakeRank_RevealAll::GetVersion() { return kVersion; }
 
 const char* FakeRank_RevealAll::GetDate() { return __DATE__; }
 
