@@ -120,13 +120,14 @@ SchemaKey schema::GetOffset(const char* className, uint32_t classKey, const char
 		return {0, 0};
 	}
 
-	SchemaKeyValueMap_t tableMap = schemaTableMap[classKey];
+	const auto& tableMap = schemaTableMap.find(classKey)->second;
 
-	if (!tableMap.contains(memberKey))
+	const auto member = tableMap.find(memberKey);
+	if (member == tableMap.end())
 	{
 		Warning("schema::GetOffset(): '%s' was not found in '%s'!\n", memberName, className);
 		return {0, 0};
 	}
 
-	return tableMap[memberKey];
+	return member->second;
 }

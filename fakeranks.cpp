@@ -47,15 +47,22 @@ static void ResetMessage()
 
 static NetMessageInfo_t* ResolveRankRevealMessage()
 {
+    if (auto* cached = g_RankRevealMessage.Get()) return cached;
+
     auto* message = g_RankRevealMessage.Resolve(Plat_FloatTime(), []() -> NetMessageInfo_t* {
         // ID lookup avoids depending on the registry's name prefix.
         auto* found = g_pNetworkMessages->FindNetworkMessageById(CS_UM_ServerRankRevealAll);
-        if (!found) found = g_pNetworkMessages->FindNetworkMessagePartial("ServerRankRevealAll");
-        if (found)
+        auto valid = [](const NetMessageInfo_t* descriptor) {
+            if (!descriptor || descriptor->GetMessageId() != CS_UM_ServerRankRevealAll ||
+                !descriptor->m_pfnAllocateMessage) return false;
+            const char* name = descriptor->GetName();
+            return name && (std::strcmp(name, "ServerRankRevealAll") == 0 ||
+                            std::strcmp(name, "CCSUsrMsg_ServerRankRevealAll") == 0);
+        };
+        if (!valid(found)) found = g_pNetworkMessages->FindNetworkMessagePartial("ServerRankRevealAll");
+        if (!valid(found)) return nullptr;
         {
             const char* name = found->GetName();
-            // Do not send a different message if Valve ever reuses ID 350.
-            if (!name || !std::strstr(name, "ServerRankRevealAll")) return nullptr;
             Msg("[FakeRanks] Rank reveal message ready: %s (lookup attempts: %u)\n", name, g_RankRevealMessage.Attempts());
         }
         return found;
@@ -68,15 +75,14 @@ static NetMessageInfo_t* ResolveRankRevealMessage()
     return message;
 }
 
-static bool SendRankReveal(CRecipientFilter& filter)
+static bool SendRankReveal(NetMessageInfo_t* descriptor, CRecipientFilter& filter, int recipientCount)
 {
-    auto* descriptor = ResolveRankRevealMessage();
-    if (!descriptor || filter.GetRecipientCount() == 0) return false;
+    if (!descriptor || recipientCount == 0) return false;
     CNetMessage* message = descriptor->AllocateMessage();
     if (!message) return false;
     g_pGameEventSystem->PostEventAbstract(0, false, &filter, descriptor, message, 0);
     delete message;
-    g_nRevealRecipients += filter.GetRecipientCount();
+    g_nRevealRecipients += recipientCount;
     return true;
 }
 
@@ -112,16 +118,14 @@ CON_COMMAND_F(fakeranks_reveal, "Send rank reveal to a connected player: fakeran
     }
     CRecipientFilter filter;
     filter.AddRecipient(CPlayerSlot(slot));
-    Msg("[FakeRanks] Manual reveal for slot %ld: %s\n", slot, SendRankReveal(filter) ? "posted" : "message unavailable");
+    Msg("[FakeRanks] Manual reveal for slot %ld: %s\n", slot, SendRankReveal(ResolveRankRevealMessage(), filter, 1) ? "posted" : "message unavailable");
 }
 
 CGlobalVars* GetGameGlobals()
 {
     CNetworkGameServerBase* srv = g_pNetworkServerService->GetIGameServer();
 
-    if (!srv) return nullptr;
-
-    return g_pNetworkServerService->GetIGameServer()->GetGlobals();
+    return srv ? srv->GetGlobals() : nullptr;
 }
 
 
@@ -193,36 +197,35 @@ KHook::Return<void> Hook_GameFrame_Post(ISource2Server* pThis, bool simulating, 
     // Preserve upstream's polling cadence: inspect TAB every twelfth tick.
     if (g_pGlobals->tickcount % 12 != 0) return { KHook::Action::Ignore };
     const bool wasReady = g_RankRevealMessage.Get() != nullptr;
-    const bool messageReady = ResolveRankRevealMessage() != nullptr;
+    auto* descriptor = ResolveRankRevealMessage();
     // A held scoreboard should be revealed when the registry becomes ready.
-    if (messageReady && !wasReady) ResetButtons();
+    if (descriptor && !wasReady) ResetButtons();
 
     int maxClients = std::clamp(g_pGlobals->maxClients, 0, ABSOLUTE_PLAYER_LIMIT);
     CRecipientFilter filter;
+    int recipientCount = 0;
 
     for (int i = 0; i < maxClients; i++)
     {
         CCSPlayerController* pPlayerController = (CCSPlayerController*)g_pEntitySystem->GetEntityInstance((CEntityIndex)(i + 1));
 
-        if (!pPlayerController || !pPlayerController->IsConnected() || !pPlayerController->m_hPawn() || !pPlayerController->m_hPawn()->m_pMovementServices())
-        {
-            g_iOldButtons[i] = 0;
-            continue;
-        }
-
-        uint64_t iButtons = pPlayerController->m_hPawn()->m_pMovementServices()->m_nButtons().m_pButtonStates()[0];
-        if ((iButtons & PlayerButtons_t::Scoreboard) && !(g_iOldButtons[i] & PlayerButtons_t::Scoreboard))
+        auto* pawn = pPlayerController && pPlayerController->IsConnected() ? pPlayerController->m_hPawn().Get() : nullptr;
+        auto* movement = pawn ? pawn->m_pMovementServices() : nullptr;
+        const uint64_t buttons = movement ? movement->m_nButtons().m_pButtonStates()[0] : 0;
+        if ((buttons & PlayerButtons_t::Scoreboard) && !(g_iOldButtons[i] & PlayerButtons_t::Scoreboard))
         {
             ++g_nScoreboardPresses;
-            if (messageReady) filter.AddRecipient(CPlayerSlot(i));
+            if (descriptor)
+            {
+                filter.AddRecipient(CPlayerSlot(i));
+                ++recipientCount;
+            }
         }
-        g_iOldButtons[i] = iButtons;
+        g_iOldButtons[i] = buttons;
     }
 
-    if (filter.GetRecipientCount() > 0)
-    {
-        SendRankReveal(filter);
-    }
+    if (recipientCount)
+        SendRankReveal(descriptor, filter, recipientCount);
     return { KHook::Action::Ignore };
 }
 
