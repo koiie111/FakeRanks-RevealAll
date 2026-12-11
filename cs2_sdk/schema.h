@@ -26,6 +26,7 @@
 #pragma warning(disable : 4005)
 #endif
 
+#include <optional>
 #include <type_traits>
 
 #ifdef _WIN32
@@ -134,6 +135,7 @@ inline constexpr uint64_t hash_64_fnv1a_const(const char *const str, const uint6
 namespace schema
 {
 	int16_t FindChainOffset(const char *className);
+	std::optional<SchemaKey> TryGetOffset(const char* className, uint32_t classKey, uint32_t memberKey);
 	SchemaKey GetOffset(const char *className, uint32_t classKey, const char *memberName, uint32_t memberKey);
 }
 

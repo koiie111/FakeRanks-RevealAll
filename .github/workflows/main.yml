@@ -75,6 +75,8 @@ jobs:
           repository: alliedmodders/s2sdk
           ref: 81020d1a26b9d4321b9f030c96929ec18e8c0cff
           path: hl2sdk-cs2
+      - name: Apply the CS2 14201 GameFrame header update
+        run: git -C hl2sdk-cs2 apply --unidiff-zero "$GITHUB_WORKSPACE/plugin/sdk/cs2-14201-gameframe.patch"
       - uses: actions/checkout@v4
         with:
           repository: alliedmodders/hl2sdk-manifests
@@ -95,6 +97,8 @@ jobs:
           /tmp/khook_lifecycle
           clang++-16 -std=c++20 -I plugin plugin/tests/deferred_lookup.cpp -o /tmp/deferred_lookup
           /tmp/deferred_lookup
+          clang++-16 -std=c++20 -I plugin plugin/tests/scoreboard.cpp -o /tmp/scoreboard
+          /tmp/scoreboard
       - name: Build Linux x86_64
         working-directory: plugin
         run: |
@@ -104,12 +108,22 @@ jobs:
           ambuild
           test -s package/addons/fakeranks/bin/linuxsteamrt64/fakeranks.so
           test -s package/addons/metamod/fakeranks.vdf
+      - name: Check CS2 engine ABI
+        run: |
+          clang++-16 -std=c++20 -DPOSIX -DLINUX -D_LINUX -DCOMPILER_GCC -DGNUC -DX64BITS -DPLATFORM_64BITS \
+            -Dstricmp=strcasecmp -D_stricmp=strcasecmp -D_snprintf=snprintf -D_vsnprintf=vsnprintf -Wno-register \
+            -I plugin -I mmsource-2.0/third_party/khook/include -I plugin/build/fakeranks/linux-x86_64 \
+            -I hl2sdk-cs2/public -I hl2sdk-cs2/public/tier0 -I hl2sdk-cs2/public/mathlib \
+            -I hl2sdk-cs2/public/entity2 -I hl2sdk-cs2/game/shared -I hl2sdk-cs2/common \
+            -I hl2sdk-cs2/thirdparty/protobuf-3.21.8/src plugin/tests/engine_abi.cpp -o /tmp/engine_abi
+          /tmp/engine_abi
       - name: Record dependency revisions
         run: |
           for repo in plugin mmsource-2.0 hl2sdk-cs2 hl2sdk-manifests ambuild; do
             printf '%s ' "$repo"
             git -C "$repo" rev-parse HEAD
           done > build-info.txt
+          git -C plugin hash-object sdk/cs2-14201-gameframe.patch | sed 's/^/s2sdk-header-patch /' >> build-info.txt
           cat build-info.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

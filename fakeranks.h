@@ -10,7 +10,6 @@
 #include "gameentitysystem.h"
 #include "engine2/inetworkserverservice.h"
 #include "engine2/networkgameserverbase.h"
-#include <bit>
 
 class CRecipientFilter : public IRecipientFilter
 {
@@ -36,14 +35,6 @@ class CRecipientFilter : public IRecipientFilter
     void AddRecipient(CPlayerSlot slot)
     {
         if (slot.Get() >= 0 && slot.Get() < ABSOLUTE_PLAYER_LIMIT) m_Recipients.Set(slot.Get());
-    }
-
-    int GetRecipientCount()
-    {
-        int count = 0;
-        for (int i = 0; i < ABSOLUTE_PLAYER_LIMIT; ++i)
-            if (m_Recipients.Get(i)) ++count;
-        return count;
     }
 
   protected:

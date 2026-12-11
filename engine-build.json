@@ -1,9 +1,11 @@
 {
-  "engine": "CS2 1.41.9.7 / ServerVersion 2000943",
+  "engine": "CS2 1.42.0.1 / ServerVersion 2000950+",
   "sdk_repository": "https://github.com/alliedmodders/s2sdk",
   "sdk_commit": "81020d1a26b9d4321b9f030c96929ec18e8c0cff",
-  "metamod_headers_commit": "170058a2f0dbd58106b7c76bfe88a94672295356",
+  "sdk_patch": "sdk/cs2-14201-gameframe.patch",
+  "sdk_patch_source": "https://github.com/alliedmodders/s2sdk/commit/64de8f6101e0697d935ff607b2da4e7dd3bc94c7",
+  "metamod_ci_reference": "2.0.0.1494",
   "platform": "linux-x86_64",
-  "compiler": "clang 14",
+  "compiler": "clang 16",
   "configuration": "optimized release"
 }
