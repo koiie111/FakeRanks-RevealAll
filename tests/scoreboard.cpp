@@ -1,5 +1,6 @@
 #include "utils/scoreboard.h"
 
+#include <bit>
 #include <cassert>
 #include <optional>
 
@@ -15,7 +16,7 @@ int main()
             [&](int slot) { mask |= uint64_t{1} << slot; },
             [&](int count) {
                 assert(count > 0);
-                assert(count == __builtin_popcountll(mask));
+                assert(count == std::popcount(mask));
                 ++posts;
                 return succeeds;
             });
