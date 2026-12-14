@@ -1,0 +1,7 @@
+diff --git a/public/engine2/isource2server.h b/public/engine2/isource2server.h
+--- a/public/engine2/isource2server.h
++++ b/public/engine2/isource2server.h
+@@ -141,2 +141,3 @@ public:
+ 	// Let the game .dll allocate it's own network/shared string tables
+ 	virtual void			GameCreateNetworkStringTables( void ) = 0;
++	virtual void			GameResetStringTables( void ) = 0;

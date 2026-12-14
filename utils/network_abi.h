@@ -1,7 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <type_traits>
-#include <networksystem/inetworkserializer.h>
+#include <networksystem/inetworkmessages.h>
 
 // 1.41.9.7 removed the per-message vtable. Building with the old SDK crashes
 // on both descriptor lookup and allocation, even when all signatures match.

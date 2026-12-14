@@ -17,9 +17,9 @@
  * this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <map>
 #include "schema.h"
 
-#include "entity/cbaseentity.h"
 #include "../utils/plat.h"
 #include "schemasystem/schemasystem.h"
 
@@ -52,10 +52,6 @@ static bool InitSchemaFieldsForClass(SchemaTableMap_t& tableMap, const char* cla
 
 	if (!pClassInfo)
 	{
-		SchemaKeyValueMap_t map;
-		tableMap.insert(std::make_pair(classKey, map));
-
-		Warning("InitSchemaFieldsForClass(): '%s' was not found!\n", className);
 		return false;
 	}
 
@@ -108,25 +104,25 @@ int16_t schema::FindChainOffset(const char* className)
 	return 0;
 }
 
+std::optional<SchemaKey> schema::TryGetOffset(const char* className, uint32_t classKey, uint32_t memberKey)
+{
+    static SchemaTableMap_t schemaTableMap;
+    auto table = schemaTableMap.find(classKey);
+    if (table == schemaTableMap.end())
+    {
+        if (!InitSchemaFieldsForClass(schemaTableMap, className, classKey))
+            return std::nullopt;
+        table = schemaTableMap.find(classKey);
+    }
+
+    const auto member = table->second.find(memberKey);
+    if (member == table->second.end()) return std::nullopt;
+    return member->second;
+}
+
 SchemaKey schema::GetOffset(const char* className, uint32_t classKey, const char* memberName, uint32_t memberKey)
 {
-	static SchemaTableMap_t schemaTableMap;
-
-	if (!schemaTableMap.contains(classKey))
-	{
-		if (InitSchemaFieldsForClass(schemaTableMap, className, classKey))
-			return GetOffset(className, classKey, memberName, memberKey);
-
-		return {0, 0};
-	}
-
-	SchemaKeyValueMap_t tableMap = schemaTableMap[classKey];
-
-	if (!tableMap.contains(memberKey))
-	{
-		Warning("schema::GetOffset(): '%s' was not found in '%s'!\n", memberName, className);
-		return {0, 0};
-	}
-
-	return tableMap[memberKey];
+    if (auto key = TryGetOffset(className, classKey, memberKey)) return *key;
+    Warning("schema::GetOffset(): '%s' was not found in '%s'!\n", memberName, className);
+    return {0, 0};
 }
